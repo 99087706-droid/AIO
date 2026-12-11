@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super App</title>
+<style>
+:root { --accent: #ff2d55; --bg: #0b0b10; --card: #17171f; }
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+body { background: var(--bg); color: #fff; height: 100vh; overflow: hidden; }
+#auth { max-width: 380px; margin: 10vh auto; padding: 24px; background: var(--card); border-radius: 16px; animation: pop .3s ease; }
+#app { display: none; max-width: 480px; margin: 0 auto; height: 100vh; flex-direction: column; position: relative; }
+.screen { display: none; flex: 1; overflow-y: auto; animation: slideIn .3s ease; }
+.screen.active { display: block; }
+@keyframes slideIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
+h1, h2 { margin-bottom: 12px; }
+input, textarea { width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 10px; border: 1px solid #2a2a35; background: var(--bg); color: #fff; }
+button { padding: 11px 15px; border: none; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; margin: 3px 3px 3px 0; }
+button.alt { background: #2a2a35; }
+#error { color: #ff6b6b; min-height: 20px; margin-top: 6px; }
+nav { display: flex; background: var(--card); border-top: 1px solid #2a2a35; }
+nav button { flex: 1; border-radius: 0; background: none; color: #888; padding: 14px 0; margin: 0; font-size: 12px; }
+nav button.active { color: var(--accent); }
+.pad { padding: 16px; }
+.tabs { display: flex; justify-content: center; gap: 24px; padding: 12px; }
+.tabs span { color: #888; cursor: pointer; padding-bottom: 4px; }
+.tabs span.active { color: #fff; border-bottom: 2px solid var(--accent); }
+#feed { scroll-snap-type: y mandatory; }
+.post { position: relative; height: 75vh; margin: 8px 12px; border-radius: 16px; overflow: hidden; background: #000; scroll-snap-align: start; }
+.post video { width: 100%; height: 100%; object-fit: cover; }
+.post .info { position: absolute; left: 14px; bottom: 14px; right: 80px; text-shadow: 0 1px 4px #000; }
+.post .side { position: absolute; right: 10px; bottom: 60px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.post .side button { width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.45); font-size: 18px; padding: 0; }
+.item { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid #22222c; cursor: pointer; }
+.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: bold; flex-shrink: 0; }
+#chat { display: none; flex-direction: column; height: 100%; }
+#chat.open { display: flex; }
+#msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 75%; padding: 10px 14px; border-radius: 18px; background: var(--card); animation: pop .2s ease; }
+.msg.me { align-self: flex-end; background: var(--accent); }
+.row { display: flex; gap: 8px; padding: 10px; }
+.row input { margin: 0; }
+canvas { display: block; margin: 10px auto; background: #000; border-radius: 12px; }
+video.call { width: 49%; background: #000; border-radius: 10px; }
+#incoming { display: none; background: #2a2a35; padding: 12px; border-radius: 10px; margin: 10px 16px; }
+#eli { display: none; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--card); padding: 10px 16px; border-radius: 20px; z-index: 10; max-width: 90%; }
+</style>
+</head>
+<body>
+
+<div id="auth">
+  <h1 id="appTitle"></h1>
+  <input id="u" placeholder="Username" autocomplete="username">
+  <input id="p" type="password" placeholder="Password" autocomplete="current-password">
+  <button onclick="login('login')">Log in</button>
+  <button class="alt" onclick="login('signup')">Sign up</button>
+  <div id="error"></div>
+</div>
+
+<div id="app">
+  <div id="eli"></div>
+
+  <div id="home" class="screen active">
+    <div class="tabs"><span id="tHome" class="active" onclick="setFeed('home')">Home</span><span id="tFriends" onclick="setFeed('friends')">Friends</span></div>
+    <div class="pad">
+      <input id="caption" placeholder="Caption">
+      <input id="file" type="file" accept="video/*">
+      <button onclick="postVideo()">Post video</button>
+    </div>
+    <div id="feed"></div>
+  </div>
+
+  <div id="inbox" class="screen">
+    <div id="inboxList">
+      <div class="pad"><h2>Inbox</h2>
+        <input id="newChat" placeholder="Username to message">
+        <button onclick="openChat($('newChat').value)">Start chat</button>
+      </div>
+      <div id="convos"></div>
+    </div>
+    <div id="chat">
+      <div class="pad"><button class="alt" onclick="closeChat()">Back</button> <b id="chatName"></b>
+        <button class="alt" onclick="startCall(true)">Video</button><button class="alt" onclick="startCall(false)">Voice</button><button class="alt" onclick="endCall()">Hang up</button></div>
+      <div id="incoming"><span id="callerName"></span> is calling. <button onclick="acceptCall()">Answer</button></div>
+      <div style="display:flex;gap:2%;padding:0 12px"><video id="localVideo" class="call" autoplay muted playsinline></video><video id="remoteVideo" class="call" autoplay playsinline></video></div>
+      <div id="msgs"></div>
+      <div class="row"><input id="msgInput" placeholder="Message"><button onclick="sendMsg()">Send</button></div>
+    </div>
+  </div>
+
+  <div id="family" class="screen">
+    <div class="pad">
+      <h2>Family</h2>
+      <p>Add a username to let them see your location.</p>
+      <input id="famName" placeholder="Family username">
+      <button onclick="addFamily()">Share my location with them</button>
+      <button class="alt" onclick="shareLocation()">Update my location</button>
+      <button class="alt" onclick="loadFamily()">Refresh family</button>
+      <div id="famList" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <div id="games" class="screen">
+    <div class="pad">
+      <h2>Mini Games</h2>
+      <canvas id="snake" width="300" height="300"></canvas>
+      <div class="row"><button onclick="dir(-1,0)">Left</button><button onclick="dir(0,-1)">Up</button><button onclick="dir(0,1)">Down</button><button onclick="dir(1,0)">Right</button></div>
+      <button onclick="startSnake()">Start Snake</button>
+      <p id="score">Score: 0</p>
+    </div>
+  </div>
+
+  <div id="profile" class="screen">
+    <div class="pad">
+      <h2 id="profTitle"></h2>
+      <input id="pName" placeholder="Display name">
+      <textarea id="pBio" placeholder="Bio"></textarea>
+      <label>Accent color <input id="pColor" type="color" value="#ff2d55"></label>
+      <button onclick="saveProfile()">Save profile</button>
+      <button class="alt" onclick="logout()">Log out</button>
+      <h2 style="margin-top:16px">My posts</h2>
+      <div id="myPosts"></div>
+    </div>
+  </div>
+
+  <nav>
+    <button class="active" onclick="show('home',this)">Home</button>
+    <button onclick="show('inbox',this);loadInbox()">Inbox</button>
+    <button onclick="show('family',this)">Family</button>
+    <button onclick="show('games',this)">Games</button>
+    <button onclick="show('profile',this);loadProfile()">Profile</button>
+  </nav>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const APP_NAME = 'My Super App'; // change this when you pick a name
+$('appTitle') && 0;
+function $(id) { return document.getElementById(id); }
+$('appTitle').textContent = APP_NAME;
+
+let token = localStorage.getItem('token'), me = localStorage.getItem('me');
+let socket, currentFeed = 'home', activeChat = null;
+let pc, localStream, callPeer, pendingOffer;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {});
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); throw new Error('login'); }
+  if (!r.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+// ---------- Login ----------
+async function login(kind) {
+  $('error').textContent = '';
+  const r = await fetch('/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: $('u').value, password: $('p').value }) });
+  const d = await r.json();
+  if (!r.ok) { $('error').textContent = d.error; return; }
+  token = d.token; me = d.username;
+  localStorage.setItem('token', token); localStorage.setItem('me', me);
+  start();
+}
+function logout() { localStorage.clear(); location.reload(); }
+
+function start() {
+  $('auth').style.display = 'none';
+  $('app').style.display = 'flex';
+  socket = io({ auth: { token } });
+  socket.on('connect_error', () => logout());
+  socket.on('text', m => { if (m.from === activeChat) addMsg(m); else loadInbox(); });
+  socket.on('system', t => alert(t));
+  socket.on('call-signal', handleSignal);
+  setFeed('home');
+  loadProfile(true);
+  eliStart();
+}
+if (token) start();
+
+// ---------- Navigation ----------
+function show(id, btn) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(id).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// ---------- Feed ----------
+async function setFeed(type) {
+  currentFeed = type;
+  $('tHome').classList.toggle('active', type === 'home');
+  $('tFriends').classList.toggle('active', type === 'friends');
+  const posts = await api('/feed?type=' + type);
+  $('feed').innerHTML = posts.map(p => `
+    <div class="post">
+      <video src="${esc(p.file)}" loop playsinline controls></video>
+      <div class="info"><b>@${esc(p.user)}</b><br>${esc(p.caption)}</div>
+      <div class="side">
+        <button onclick="like('${p.id}',this)">♡ ${p.likes.length}</button>
+        <button onclick="comment('${p.id}')">💬 ${p.comments.length}</button>
+        <button onclick="follow('${esc(p.user)}')">+</button>
+      </div>
+    </div>`).join('') || '<div class="pad">No videos yet. Post the first one.</div>';
+}
+async function postVideo() {
+  const f = $('file').files[0];
+  if (!f) return alert('Choose a video first.');
+  const fd = new FormData();
+  fd.append('video', f); fd.append('caption', $('caption').value);
+  try { await api('/post', { method: 'POST', body: fd }); $('caption').value = ''; $('file').value = ''; setFeed(currentFeed); }
+  catch (e) { alert(e.message); }
+}
+async function like(id, btn) { const r = await post('/like/' + id); btn.textContent = '❤ ' + r.likes; }
+async function comment(id) {
+  const t = prompt('Write a comment:');
+  if (t) { await post('/comment/' + id, { text: t }); setFeed(currentFeed); }
+}
+async function follow(name) { try { await post('/follow/' + name); alert('Following ' + name); } catch (e) { alert(e.message); } }
+
+// ---------- Inbox and texting ----------
+async function loadInbox() {
+  const names = await api('/inbox');
+  $('convos').innerHTML = names.map(n => `<div class="item" onclick="openChat('${esc(n)}')"><div class="avatar">${esc(n[0].toUpperCase())}</div><div>${esc(n)}</div></div>`).join('') || '<div class="pad">No chats yet.</div>';
+}
+async function openChat(name) {
+  name = String(name || '').toLowerCase().trim();
+  if (!name) return;
+  activeChat = name;
+  $('chatName').textContent = name;
+  $('inboxList').style.display = 'none';
+  $('chat').classList.add('open');
+  $('msgs').innerHTML = '';
+  try { (await api('/messages/' + name)).forEach(addMsg); } catch (e) {}
+}
+function closeChat() { activeChat = null; $('chat').classList.remove('open'); $('inboxList').style.display = 'block'; loadInbox(); }
+function addMsg(m) {
+  const d = document.createElement('div');
+  d.className = 'msg' + (m.from === me ? ' me' : '');
+  d.textContent = m.message;
+  $('msgs').appendChild(d);
+  $('msgs').scrollTop = $('msgs').scrollHeight;
+}
+function sendMsg() {
+  const t = $('msgInput').value;
+  if (!t.trim() || !activeChat) return;
+  socket.emit('text', { to: activeChat, message: t });
+  addMsg({ from: me, message: t });
+  $('msgInput').value = '';
+}
+
+// ---------- Calls (WebRTC) ----------
+const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+function makePeer(peer) {
+  pc = new RTCPeerConnection(rtcConfig);
+  callPeer = peer;
+  pc.onicecandidate = e => { if (e.candidate) socket.emit('call-signal', { to: peer, data: { candidate: e.candidate } }); };
+  pc.ontrack = e => { $('remoteVideo').srcObject = e.streams[0]; };
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+}
+async function startCall(video) {
+  if (!activeChat) return;
+  localStream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
+  $('localVideo').srcObject = localStream;
+  makePeer(activeChat);
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  socket.emit('call-signal', { to: activeChat, data: { offer } });
+}
+async function handleSignal({ from, data }) {
+  if (data.offer) { pendingOffer = { from, offer: data.offer }; $('callerName').textContent = from; $('incoming').style.display = 'block'; }
+  else if (data.answer && pc) await pc.setRemoteDescription(data.answer);
+  else if (data.candidate && pc) { try { await pc.addIceCandidate(data.candidate); } catch (e) {} }
+  else if (data.hangup) endCall(true);
+}
+async function acceptCall() {
+  $('incoming').style.display = 'none';
+  const { from, offer } = pendingOffer;
+  activeChat = from;
+  localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  $('localVideo').srcObject = localStream;
+  makePeer(from);
+  await pc.setRemoteDescription(offer);
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  socket.emit('call-signal', { to: from, data: { answer } });
+}
+function endCall(remote) {
+  if (callPeer && !remote) socket.emit('call-signal', { to: callPeer, data: { hangup: true } });
+  if (pc) pc.close();
+  if (localStream) localStream.getTracks().forEach(t => t.stop());
+  pc = null; localStream = null; callPeer = null;
+  $('localVideo').srcObject = null; $('remoteVideo').srcObject = null;
+  $('incoming').style.display = 'none';
+}
+
+// ---------- Family location ----------
+async function addFamily() {
+  try { await post('/family/add', { username: $('famName').value }); alert('Added. They can now see your location.'); shareLocation(); }
+  catch (e) { alert(e.message); }
+}
+function shareLocation() {
+  if (!navigator.geolocation) return alert('Location is not available on this device.');
+  navigator.geolocation.getCurrentPosition(
+    pos => post('/family/location', { lat: pos.coords.latitude, lng: pos.coords.longitude }).then(() => alert('Location updated.')),
+    () => alert('Location permission was denied.'));
+}
+async function loadFamily() {
+  const list = await api('/family/locations');
+  $('famList').innerHTML = list.map(f => `<div class="item"><div class="avatar">${esc(f.username[0].toUpperCase())}</div><div><b>${esc(f.username)}</b><br><a style="color:#8cf" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${f.lat},${f.lng}">Open on map</a><br><small>${new Date(f.time).toLocaleString()}</small></div></div>`).join('') || 'Nobody is sharing with you yet.';
+}
+
+// ---------- Profile ----------
+async function loadProfile(applyOnly) {
+  const p = await api('/profile/' + me);
+  document.documentElement.style.setProperty('--accent', p.color);
+  if (applyOnly) return;
+  $('profTitle').textContent = '@' + p.username;
+  $('pName').value = p.displayName || '';
+  $('pBio').value = p.bio || '';
+  $('pColor').value = p.color;
+  $('myPosts').innerHTML = p.posts.map(x => `<div class="item">${esc(x.caption || 'Video')}</div>`).join('') || 'No posts yet.';
+}
+async function saveProfile() {
+  await post('/profile', { displayName: $('pName').value, bio: $('pBio').value, color: $('pColor').value });
+  document.documentElement.style.setProperty('--accent', $('pColor').value);
+  alert('Saved.');
+}
+
+// ---------- Snake ----------
+const ctx = $('snake').getContext('2d');
+const size = 15, cells = 20;
+let snake, food, vx, vy, timer, score;
+function startSnake() { snake = [{ x: 10, y: 10 }]; vx = 1; vy = 0; score = 0; placeFood(); clearInterval(timer); timer = setInterval(tick, 120); }
+function placeFood() { food = { x: Math.floor(Math.random() * cells), y: Math.floor(Math.random() * cells) }; }
+function dir(x, y) { if (x === -vx && y === -vy) return; vx = x; vy = y; }
+function tick() {
+  const h = { x: snake[0].x + vx, y: snake[0].y + vy };
+  if (h.x < 0 || h.y < 0 || h.x >= cells || h.y >= cells || snake.some(s => s.x === h.x && s.y === h.y)) {
+    clearInterval(timer); $('score').textContent = 'Game over. Score: ' + score; return;
+  }
+  snake.unshift(h);
+  if (h.x === food.x && h.y === food.y) { score++; placeFood(); } else snake.pop();
+  $('score').textContent = 'Score: ' + score;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 300, 300);
+  ctx.fillStyle = '#f33'; ctx.fillRect(food.x * size, food.y * size, size - 1, size - 1);
+  ctx.fillStyle = '#3f3'; snake.forEach(s => ctx.fillRect(s.x * size, s.y * size, size - 1, size - 1));
+}
+document.addEventListener('keydown', e => {
+  const k = { ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0] }[e.key];
+  if (k) dir(k[0], k[1]);
+});
+
+// ---------- Hey Eli (placeholder) ----------
+function eliSay(text) {
+  const b = $('eli'); b.textContent = text; b.style.display = 'block';
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  setTimeout(() => b.style.display = 'none', 5000);
+}
+async function askEli(q) {
+  // TODO: connect this to a real AI through your own server route.
+  return 'I heard: ' + q + '. My real brain is not connected yet.';
+}
+function eliStart() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  const rec = new SR();
+  rec.continuous = true;
+  rec.onresult = async e => {
+    const said = e.results[e.results.length - 1][0].transcript.toLowerCase();
+    if (said.includes('hey eli')) eliSay(await askEli(said.split('hey eli')[1].trim() || 'hello'));
+  };
+  rec.onend = () => { try { rec.start(); } catch (e) {} };
+  try { rec.start(); } catch (e) {}
+}
+</script>
+</body>
+</html>
